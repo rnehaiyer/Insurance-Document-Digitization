@@ -1,0 +1,477 @@
+openapi: 3.0.3
+info:
+  title: Insurance Document Manager API
+  description: |
+    REST API for Insurance Document Management and Data Extraction
+    
+    ## Authentication
+    This API uses Bearer token authentication. Include the API key in the header:
+    ```
+    Authorization: Bearer <your-api-key>
+    ```
+    
+    ## Rate Limits
+    - Free tier: 100 requests/hour
+    - Pro tier: 1000 requests/hour
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: https://ekhifpcpclgehsuknhip.supabase.co/functions/v1
+    description: Production server
+
+tags:
+  - name: Documents
+    description: Document upload and management
+  - name: Extraction
+    description: Data extraction endpoints
+  - name: Search
+    description: Search and filter documents
+
+paths:
+  /documents:
+    get:
+      tags:
+        - Documents
+      summary: Get all documents
+      description: Retrieve all uploaded documents for the authenticated user
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, processing, completed, failed]
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            default: created_at
+            enum: [created_at, file_name, status]
+        - name: sort_order
+          in: query
+          schema:
+            type: string
+            default: desc
+            enum: [asc, desc]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: List of documents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      tags:
+        - Documents
+      summary: Upload a document
+      description: |
+        Upload a new document (PDF, image, or ZIP)
+        
+        Supported file types:
+        - PDF (.pdf)
+        - Images (.png, .jpg, .jpeg, .webp)
+        - ZIP archives (.zip) containing PDFs
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Document file to upload
+      security:
+        - BearerAuth: []
+      responses:
+        '201':
+          description: Document uploaded successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /documents/{id}:
+    get:
+      tags:
+        - Documents
+      summary: Get document by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Document details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      tags:
+        - Documents
+      summary: Delete a document
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Document deleted successfully
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /documents/{id}/reprocess:
+    post:
+      tags:
+        - Documents
+      summary: Reprocess a document
+      description: Re-run OCR on an existing document
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Document reprocessed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+
+  /extraction/{documentId}:
+    get:
+      tags:
+        - Extraction
+      summary: Get extracted data
+      description: Get all extracted fields for a document
+      parameters:
+        - name: documentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Extracted data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExtractedData'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /search:
+    get:
+      tags:
+        - Search
+      summary: Search documents
+      description: Search documents by various fields
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Search query
+        - name: vehicle_number
+          in: query
+          schema:
+            type: string
+        - name: insurer
+          in: query
+          schema:
+            type: string
+        - name: expiry_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: expiry_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [completed, failed]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResults'
+
+  /export/excel:
+    get:
+      tags:
+        - Export
+      summary: Export to Excel
+      description: Download all extracted data as Excel file
+      parameters:
+        - name: filter_status
+          in: query
+          schema:
+            type: string
+            enum: [all, completed, failed]
+        - name: insurer
+          in: query
+          schema:
+            type: string
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Excel file
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+
+  /export/csv:
+    get:
+      tags:
+        - Export
+      summary: Export to CSV
+      description: Download all extracted data as CSV file
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+
+  /summary:
+    get:
+      tags:
+        - Statistics
+      summary: Get dashboard summary
+      description: Get summary statistics for the dashboard
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Summary statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Summary'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    Document:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        file_name:
+          type: string
+        file_url:
+          type: string
+        file_type:
+          type: string
+          enum: [pdf, image, zip]
+        status:
+          type: string
+          enum: [pending, processing, completed, failed]
+        ocr_text:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        processed_at:
+          type: string
+          format: date-time
+        error_message:
+          type: string
+
+    DocumentList:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Document'
+        total:
+          type: integer
+        page:
+          type: integer
+        limit:
+          type: integer
+        total_pages:
+          type: integer
+
+    ExtractedData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        document_id:
+          type: string
+          format: uuid
+        insurance_number:
+          type: string
+        policy_start_date:
+          type: string
+          format: date
+        policy_expiry_date:
+          type: string
+          format: date
+        insurer_name:
+          type: string
+        premium_amount:
+          type: string
+        coverage_type:
+          type: string
+        policy_type:
+          type: string
+        vehicle_registration_number:
+          type: string
+        vehicle_make:
+          type: string
+        vehicle_model:
+          type: string
+        engine_number:
+          type: string
+        chassis_number:
+          type: string
+        owner_name:
+          type: string
+        idv_value:
+          type: string
+        add_ons:
+          type: string
+        claim_status:
+          type: string
+        confidence_score:
+          type: number
+
+    SearchResults:
+      type: object
+      properties:
+        documents:
+          type: array
+          items:
+            type: object
+            properties:
+              document:
+                $ref: '#/components/schemas/Document'
+              extracted:
+                $ref: '#/components/schemas/ExtractedData'
+        total:
+          type: integer
+
+    Summary:
+      type: object
+      properties:
+        total_documents:
+          type: integer
+        processed:
+          type: integer
+        failed:
+          type: integer
+        processing:
+          type: integer
+        expiring_soon:
+          type: integer
+        total_premium:
+          type: number
+
+  responses:
+    Unauthorized:
+      description: Unauthorized - Invalid or missing API key
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Unauthorized
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Document not found
+
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: Invalid file format
